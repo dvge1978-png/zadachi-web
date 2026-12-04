@@ -207,12 +207,17 @@ textarea.fld{height:auto;min-height:90px;padding:12px 14px;resize:vertical;line-
 .fields .fr{display:flex;align-items:center;gap:12px;min-height:46px;padding:0 14px;font-size:14px}
 .fields .fr+.fr{border-top:1px solid var(--line)}
 .fields .fr span{color:var(--muted);flex:1}
-.subs .si{display:flex;align-items:center;gap:10px;min-height:42px}
+.subs .si{display:flex;align-items:center;gap:10px;min-height:44px}
+.subs:not(:empty){margin-bottom:8px}
+.sub-check{display:flex;flex:1;align-items:center;gap:10px;text-align:left;min-width:0;min-height:44px}
+.sub-label{overflow-wrap:anywhere}
 .sbox{width:22px;height:22px;border-radius:7px;border:1.6px solid var(--muted);display:flex;align-items:center;justify-content:center;color:var(--on-acc);flex-shrink:0}
 .sbox.on{background:var(--acc);border-color:var(--acc)}
 .sbox svg{width:13px;height:13px;stroke-width:2.4}
-.subs .si .x{margin-left:auto;color:var(--muted);width:32px;height:32px;display:flex;align-items:center;justify-content:center}
-.subs .si.done span{text-decoration:line-through;color:var(--muted)}
+.subs .si .x{margin-left:auto;color:var(--muted);width:44px;height:44px;flex-shrink:0;display:flex;align-items:center;justify-content:center}
+.subs .si.done .sub-label{text-decoration:line-through;color:var(--muted)}
+.draft-subs .si+.si{margin-top:6px}
+.draft-subs .fld{min-width:0;height:44px}
 .inrow{display:flex;gap:8px}
 .inrow .fld{height:44px}
 .inrow .btn{height:44px}

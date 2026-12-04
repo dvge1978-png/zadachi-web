@@ -693,15 +693,20 @@ function bindMain(){
 
 /* =================== Карточка задачи =================== */
 function detailHead(t){return '<div class="hd"><h3>'+(t.done?'Выполнено':t.status==='pending'&&t.assignee===ME?'Прислали тебе':'Задача')+'</h3><button class="iconbtn" data-a="closeDetail" aria-label="Закрыть">'+I('x')+'</button></div>';}
+function taskChecklist(t){
+  var subs=t.subs||[];
+  return '<div><div class="gl">Подпункты'+(subs.length?' · '+subs.filter(function(s){return s.done;}).length+' из '+subs.length:'')+'</div><div class="subs">'+subs.map(function(s){
+    return '<div class="si'+(s.done?' done':'')+'"><button class="sub-check" role="checkbox" aria-checked="'+!!s.done+'" data-a="subChk" data-id="'+t.id+'" data-v="'+esc(s.id)+'"><span class="sbox'+(s.done?' on':'')+'" aria-hidden="true">'+(s.done?I('check'):'')+'</span><span class="sub-label">'+esc(s.t)+'</span></button><button class="x" data-a="subDel" data-id="'+t.id+'" data-v="'+esc(s.id)+'" aria-label="Удалить подпункт: '+esc(s.t)+'">'+I('x')+'</button></div>';
+  }).join('')+'</div><form class="inrow" data-subform="'+t.id+'"><input class="fld" name="s" placeholder="Новый подпункт" aria-label="Новый подпункт"><button class="btn" aria-label="Добавить подпункт">'+I('plus')+'</button></form></div>';
+}
 function taskDetail(t){
   var l=listOf(t),rows=[['clock','Когда',t.due_date?dayWord(t.due_date)+(t.due_time?', '+t.due_time:''):'Без срока'],['bell','Напоминания',remindAll(t)],['repeat','Повтор',t.recur==='none'?'Не повторять':cap(recurText(t))],['list','Список',l?l.name:'Без списка'],].concat(spOn()?[['menu','Пространство',spName(spOf('task',t))]]:[]).concat([['flag','Приоритет',['Обычный','Важно','Очень важно','Срочно'][t.prio||0]]]);
   if(t.owner!==ME)rows.push(['users','От кого',pname(t.owner)]);
   if(t.assignee&&t.assignee!==ME)rows.push(['send','Кому',pname(t.assignee)+' · '+(t.status==='pending'?'ждёт ответа':t.status==='declined'?'отклонено':'принято')]);
-  var subs=t.subs||[];
   var h='<div style="display:flex;gap:12px;align-items:flex-start"><button class="chk'+(t.done?' on':'')+'" data-a="chk" data-id="'+t.id+'" aria-label="Выполнено"><span>'+(t.done?I('check'):'')+'</span></button><div style="font-size:21px;font-weight:600;line-height:1.3">'+esc(t.title)+'</div></div>';
+  h+=taskChecklist(t);
   h+='<div class="fields">'+rows.map(function(r){return '<div class="fr">'+I(r[0])+'<span>'+r[1]+'</span><b style="font-weight:500;text-align:right">'+esc(r[2])+'</b></div>';}).join('')+'</div>';
   if(t.details)h+='<div style="white-space:pre-line;line-height:1.5">'+esc(t.details)+'</div>';
-  h+='<div><div class="gl">Подзадачи'+(subs.length?' · '+subs.filter(function(s){return s.done;}).length+' из '+subs.length:'')+'</div><div class="subs">'+subs.map(function(s){return '<div class="si'+(s.done?' done':'')+'"><button class="sbox'+(s.done?' on':'')+'" data-a="subChk" data-id="'+t.id+'" data-v="'+s.id+'" aria-label="'+esc(s.t)+'">'+(s.done?I('check'):'')+'</button><span>'+esc(s.t)+'</span><button class="x" data-a="subDel" data-id="'+t.id+'" data-v="'+s.id+'" aria-label="Удалить пункт">'+I('x')+'</button></div>';}).join('')+'</div><form class="inrow" data-subform="'+t.id+'" style="margin-top:6px"><input class="fld" name="s" placeholder="Добавить пункт" aria-label="Новый пункт"><button class="btn" aria-label="Добавить пункт">'+I('plus')+'</button></form></div>';
   var cm=D.comments[t.id];
   h+='<div><div class="gl">Комментарии</div>'+(cm?cm.map(function(c){return '<div class="cmt" style="margin-bottom:10px"><span class="av">'+esc(pname(c.user_id).slice(0,1))+'</span><div><small>'+esc(pname(c.user_id))+' · '+new Date(c.created_at).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+'</small><br>'+esc(c.body)+'</div></div>';}).join('')||'<div class="muted" style="font-size:14px;margin-bottom:8px">Пока нет</div>':'<div class="muted" style="font-size:14px">Загружаю…</div>')+'<form class="inrow" data-cform="'+t.id+'"><input class="fld" name="c" placeholder="Написать комментарий" aria-label="Комментарий"><button class="btn" aria-label="Отправить комментарий">'+I('send')+'</button></form></div>';
   if(!cm)loadComments(t.id);
@@ -797,12 +802,18 @@ function recurBlock(d){
   return h;
 }
 function remAtBlock(d,label,hint){return '<div><div class="gl">'+label+'</div><div class="chips">'+(d.remind_at||[]).slice().sort().map(function(x){return '<button class="chip on" data-a="remAtDel" data-v="'+x+'" aria-label="Убрать напоминание в '+x+'">'+x+' '+I('x')+'</button>';}).join('')+timeField('remind_add','','добавить: 7:00')+'</div><div class="gh">'+hint+'</div></div>';}
+function draftChecklist(d){
+  return '<div><div class="gl">Подпункты</div><div class="subs draft-subs">'+(d.subs||[]).map(function(s,i){
+    return '<div class="si"><input class="fld" data-draft-sub="'+esc(s.id)+'" value="'+esc(s.t)+'" placeholder="Название подпункта" aria-label="Подпункт '+(i+1)+'" enterkeyhint="next"><button class="x" type="button" data-a="draftSubDel" data-v="'+esc(s.id)+'" aria-label="Удалить подпункт '+(i+1)+'">'+I('x')+'</button></div>';
+  }).join('')+'</div><button class="btn2" type="button" data-a="draftSubAdd">'+I('plus')+'Добавить подпункт</button></div>';
+}
 function taskForm(d){
   var t=T(),h='';
   if(d._draft)h+='<div class="sum" style="border-style:dashed;flex-direction:row;align-items:center;justify-content:space-between;gap:10px"><span>Черновик восстановлен</span><button class="link" data-a="draftClear">Начать заново</button></div>';
   h+='<input class="fld" id="d-title" placeholder="Что нужно сделать" aria-label="Название" value="'+esc(d.title)+'">';
   var rem=remindAll(d);
   h+='<div class="sum"><b>'+(d.due_date?dayWord(d.due_date)+(d.due_time?' в '+d.due_time:''):'Без срока')+'</b>'+(rem&&rem!=='Нет'?'<span>'+esc(rem)+'</span>':'')+(d.recur!=='none'&&d.due_date?'<span>Повтор: '+esc(recurText(d))+'</span>':'')+'</div>';
+  if(!d.id)h+=draftChecklist(d);
   if(!d.id&&SET.showTpl!==false)h+=chips('Шаблон',BUILTIN.concat(D.templates.map(function(x){return['u:'+x.id,'★ '+esc(x.name)];})),d.tpl,'tpl');
   h+=spChips(d.space);
   h+=chips('Список',[['','Без списка']].concat(myLists().concat(d.list_id&&findList(d.list_id)&&myLists().indexOf(findList(d.list_id))<0?[findList(d.list_id)]:[]).map(function(l){return[l.id,'<i class="dot" style="--c:'+esc(l.color)+'"></i>'+esc(l.name)];})),d.list_id||'','list_id','','<button class="chip" data-a="listNew">'+I('plus')+'Новый</button>');
@@ -904,7 +915,7 @@ function renderSheet(first){
   if(!s){root.innerHTML='';return;}
   var prev=first?0:((root.querySelector('.sb')||{}).scrollTop||0);
   var title='',body='',foot='';
-  if(s.type==='task-edit'){title=s.id?'Изменить задачу':'Новая задача';body=taskForm(s);foot='<button class="btn" data-a="saveTask">'+(s.id?'Сохранить':'Добавить задачу')+'</button>';}
+  if(s.type==='task-edit'){title=s.id?'Изменить задачу':'Новая задача';body=taskForm(s);foot='<button class="btn" data-a="saveTask"'+(s.saving?' disabled':'')+'>'+(s.id?'Сохранить':s.saving?'Добавляю…':'Добавить задачу')+'</button>';}
   else if(s.type==='task'){var t=findTask(s.id);if(!t){UI.sheet=null;return renderSheet();}title=detailHeadTitle(t);body=taskDetail(t);foot=taskActions(t);}
   else if(s.type==='move'){var tm=findTask(s.id);if(!tm){UI.sheet=null;return renderSheet();}title='Перенести';body=moveSheet(tm);}
   else if(s.type==='send'){var ts=findTask(s.id);title='Отправить задачу';body=sendSheet(ts);}
@@ -926,6 +937,15 @@ function detailHeadTitle(t){return t.done?'Выполнено':t.status==='pendi
 function bindSheet(){
   var root=document.getElementById('sheet'),s=UI.sheet;
   [['d-title','title'],['d-details','details'],['d-name','name'],['d-lname','name']].forEach(function(p){var el=root.querySelector('#'+p[0]);if(el)el.addEventListener('input',function(){s[p[1]]=el.value;});});
+  root.querySelectorAll('input[data-draft-sub]').forEach(function(el,i){
+    el.addEventListener('input',function(){s.subs[i].t=el.value;});
+    el.addEventListener('keydown',function(e){
+      if(e.key!=='Enter'||e.isComposing)return;
+      e.preventDefault();
+      var next=root.querySelectorAll('input[data-draft-sub]')[i+1];
+      if(next)next.focus();else if(el.value.trim())A.draftSubAdd();
+    });
+  });
   root.querySelectorAll('input[data-sp]').forEach(function(el){el.addEventListener('change',function(){var v=el.value.trim().slice(0,30),x=spList().filter(function(p){return p.id===el.getAttribute('data-sp');})[0];if(!x)return;if(!v){el.value=x.name;return;}x.name=v;saveSettings();render();toast('Сохранено');});});
   var spf=root.querySelector('#spadd');if(spf)spf.addEventListener('submit',function(e){e.preventDefault();var inp=root.querySelector('#spnew'),v=inp.value.trim().slice(0,30);if(!v)return;
     if(spList().some(function(p){return p.name.toLowerCase()===v.toLowerCase();})){toast('Такое уже есть');return;}
@@ -964,8 +984,8 @@ function refreshKeep(sel){if(UI.sheet){renderSheet();}var n=document.querySelect
 function closeSheet(){UI.sheet=null;renderSheet();}
 function draftKey(){return 'zadachi-draft-'+ME;}
 function clearDraft(){try{localStorage.removeItem(draftKey());}catch(e){}}
-function saveDraft(){var s=UI.sheet;if(s&&s.type==='task-edit'&&!s.id&&((s.title||'').trim()||(s.details||'').trim())){try{var c=JSON.parse(JSON.stringify(s));delete c._draft;localStorage.setItem(draftKey(),JSON.stringify(c));toast('Черновик сохранён, откроется при следующей новой задаче');}catch(e){}}}
-function userClose(){var s=UI.sheet;if(s&&s.back){UI.sheet=s.back;renderSheet(true);return;}saveDraft();closeSheet();}
+function saveDraft(){var s=UI.sheet;if(s&&s.type==='task-edit'&&!s.id&&((s.title||'').trim()||(s.details||'').trim()||(s.subs||[]).some(function(sub){return sub.t.trim();}))){try{var c=JSON.parse(JSON.stringify(s));delete c._draft;localStorage.setItem(draftKey(),JSON.stringify(c));toast('Черновик сохранён, откроется при следующей новой задаче');}catch(e){}}}
+function userClose(){var s=UI.sheet;if(s&&s.saving)return;if(s&&s.back){UI.sheet=s.back;renderSheet(true);return;}saveDraft();closeSheet();}
 function defaultsInto(d){var df=SET.def||SET_DEF.def,t=T();d.tpl=null;d.recur='none';
   d.due_date=df.date==='today'?t:df.date==='tomorrow'?addDays(t,1):null;
   if(d.due_date&&df.time==='fixed')d.due_time=df.at||'09:00';else if(d.due_date&&df.time==='next'){var hh=new Date().getHours()+1;d.due_time=hh<=23?pad(hh)+':00':null;}else d.due_time=null;
@@ -1004,17 +1024,35 @@ var A={
   sendTo:async function(v,id){closeSheet();if(v){await patchTask(id,{assignee:v,status:'pending'});toast('Отправлено: '+pname(v));}else{await patchTask(id,{assignee:null,status:'active'});toast('Задача снова твоя');}},
   accept:async function(v,id){if(spOn())setSp('task',id,spNew());await patchTask(id,{status:'active'});toast('Задача принята');},
   decline:async function(v,id){await patchTask(id,{status:'declined'});if(UI.sel===id)UI.sel=null;closeSheet();toast('Задача отклонена');},
-  subChk:function(v,id){var t=findTask(id);patchTask(id,{subs:(t.subs||[]).map(function(s){return s.id===v?Object.assign({},s,{done:!s.done}):s;})});},
-  subDel:function(v,id){var t=findTask(id);patchTask(id,{subs:(t.subs||[]).filter(function(s){return s.id!==v;})});},
+  subChk:function(v,id){var t=findTask(id);if(t)patchTask(id,{subs:(t.subs||[]).map(function(s){return s.id===v?Object.assign({},s,{done:!s.done}):s;})});},
+  subDel:function(v,id){var t=findTask(id);if(t)patchTask(id,{subs:(t.subs||[]).filter(function(s){return s.id!==v;})});},
+  draftSubAdd:function(){
+    var s=UI.sheet;if(s.saving)return;
+    s.subs=(s.subs||[]).concat([{id:uid(),t:'',done:false}]);
+    renderSheet();
+    var inputs=document.querySelectorAll('#sheet input[data-draft-sub]');
+    inputs[inputs.length-1].focus();
+  },
+  draftSubDel:function(v){
+    var s=UI.sheet;if(s.saving)return;
+    s.subs=s.subs.filter(function(sub){return sub.id!==v;});
+    renderSheet();
+  },
   saveTask:async function(){
-    var s=UI.sheet;if(!s.title||!s.title.trim()){toast('Напиши, что нужно сделать');return;}
+    var s=UI.sheet;if(s.saving)return;if(!s.title||!s.title.trim()){toast('Напиши, что нужно сделать');return;}
     if(s.due_date&&s.recur==='custom'&&s.rule&&s.rule.unit==='week'&&!(s.rule.days&&s.rule.days.length)){toast('Выбери хотя бы один день недели');return;}
     var rule={};if(s.due_date&&s.recur==='custom'){rule=Object.assign({},s.rule);rule.every=Math.max(1,+rule.every||1);if(rule.unit==='month'&&(rule.mode||'date')==='date')rule.mday=fromKey(s.due_date).getDate();}
     var f={title:s.title.trim(),details:s.details||'',list_id:s.list_id||null,prio:+s.prio||0,due_date:s.due_date||null,due_time:s.due_date?(s.due_time||null):null,remind_every:s.due_date&&s.due_time?+s.remind_every||0:0,remind_times:+s.remind_times||0,remind_at:s.remind_at||[],recur:s.due_date?s.recur:'none',recur_n:+s.recur_n||2,recur_days:s.recur_days||[],rule:rule};
-    if(!s.id)clearDraft();
+    if(s.id){closeSheet();await patchTask(s.id,f);if(spOn()&&s.space&&spOf('task',findTask(s.id))!==s.space)setSp('task',s.id,s.space);render();toast('Сохранено');return;}
+    f.subs=(s.subs||[]).filter(function(sub){return sub.t.trim();}).map(function(sub){return {id:sub.id,t:sub.t.trim(),done:false};});
+    s.saving=true;
+    renderSheet();
+    var r=await createTask(f,s.space);
+    s.saving=false;
+    if(!r){renderSheet();return;}
+    clearDraft();
     closeSheet();
-    if(s.id){await patchTask(s.id,f);if(spOn()&&s.space&&spOf('task',findTask(s.id))!==s.space)setSp('task',s.id,s.space);render();toast('Сохранено');}
-    else{var r=await createTask(f,s.space);if(r)toast('Добавлено: '+(r.due_date?dayWord(r.due_date).toLowerCase()+(r.due_time?' в '+r.due_time:''):'без срока'));}
+    toast('Добавлено: '+(r.due_date?dayWord(r.due_date).toLowerCase()+(r.due_time?' в '+r.due_time:''):'без срока'));
   },
   set:function(v,id,el){
     var k=el.getAttribute('data-k'),s=UI.sheet,t=T();
