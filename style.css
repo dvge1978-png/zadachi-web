@@ -321,7 +321,9 @@ body.pc .composer{bottom:16px}
 .tpbtn svg.i{width:16px;height:16px}
 .tpov{position:fixed;inset:0;z-index:80;background:rgba(10,10,10,.45);display:flex;align-items:center;justify-content:center;padding:16px}
 .tpbox{background:var(--bg);border-radius:22px;padding:18px 18px 14px;width:100%;max-width:320px;display:flex;flex-direction:column;gap:12px;box-shadow:var(--shadow)}
-.tphd{font-size:15px;font-weight:600;color:var(--muted);text-align:center}
+.tphd{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;font-size:15px;font-weight:600;color:var(--muted);text-align:center}
+.tphd span{grid-column:2}
+.tphd .iconbtn{grid-column:3}
 .tpshow{display:flex;justify-content:center;align-items:center;gap:4px;font-size:44px;font-weight:600;font-variant-numeric:tabular-nums}
 .tpshow button{padding:2px 10px;border-radius:12px;color:var(--muted)}
 .tpshow button.on{color:var(--ink);background:var(--soft)}

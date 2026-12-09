@@ -760,12 +760,12 @@ function tpRender(){
   }
   var hand=TP.step==='h'?((TP.h%12)/12*360):(TP.m/60*360),hr=TP.step==='h'&&(TP.h===0||TP.h>12)?R1:R0;
   root.innerHTML='<div class="tpov" data-a="tpClose"><div class="tpbox" role="dialog" aria-modal="true" aria-label="'+esc(tpTitle(TP.key))+'">'
-    +'<div class="tphd">'+esc(tpTitle(TP.key))+'</div>'
+    +'<div class="tphd"><span>'+esc(tpTitle(TP.key))+'</span><button type="button" class="iconbtn" data-a="tpCancel" aria-label="Закрыть выбор времени">'+I('x')+'</button></div>'
     +'<div class="tpshow"><button class="'+(TP.step==='h'?'on':'')+'" data-a="tpStep" data-v="h">'+pad(TP.h)+'</button><span>:</span><button class="'+(TP.step==='m'?'on':'')+'" data-a="tpStep" data-v="m">'+pad(TP.m)+'</button></div>'
     +'<div class="tpdial"><div class="tphand" style="height:'+hr+'px;transform:rotate('+hand+'deg)"></div><div class="tpdot"></div>'+btn+'</div>'
     +'<div class="tphint">'+(TP.step==='h'?'Выбери час: снаружи 1–12, внутри 13–00':'Выбери минуты — время сразу встанет')+'</div>'
-    +(TP.step==='m'?'<div class="row2"><button class="btn2" data-a="tpFine" data-v="-1">−1 мин</button><button class="btn2" data-a="tpFine" data-v="1">+1 мин</button><button class="btn2" data-a="tpOk">Готово</button></div>':'')
-    +'<div class="row2"><button class="btn2" data-a="tpClose2">Отмена</button></div></div></div>';
+    +(TP.step==='m'?'<div class="row2"><button class="btn2" data-a="tpFine" data-v="-1">−1 мин</button><button class="btn2" data-a="tpFine" data-v="1">+1 мин</button></div>':'')
+    +'<div class="row2"><button class="btn2" data-a="tpOk">Готово</button></div></div></div>';
 }
 function tpDone(){var k=TP.key,v=pad(TP.h)+':'+pad(TP.m);TP=null;tpRender();applyTime(k,v);}
 function customChip(key,cur,presets,unit){var c=cur!==''&&cur!=null&&presets.map(String).indexOf(String(cur))<0;return '<button class="chip'+(c?' on':'')+'" data-a="custom" data-k="'+key+'" data-v="'+unit+'">'+(c?cur+' '+unit:'Своё…')+'</button>';}
@@ -1179,7 +1179,7 @@ var A={
   tpFine:function(v){var t=(TP.h*60+TP.m+(+v)+1440)%1440;TP.h=Math.floor(t/60);TP.m=t%60;tpRender();},
   tpOk:function(){tpDone();},
   tpClose:function(v,id,el,e){if(e.target===el){TP=null;tpRender();}},
-  tpClose2:function(){TP=null;tpRender();},
+  tpCancel:function(){TP=null;tpRender();},
   htime:function(v){var a=UI.sheet.times=UI.sheet.times||[],i=a.indexOf(v);if(i>=0)a.splice(i,1);else a.push(v);a.sort();renderSheet();},
   asOn:function(){SET.assistant=true;saveSettings();render();},
   asClear:function(){if(!confirm('Очистить переписку с помощником?'))return;AS.msgs=[];asSave();render();},
