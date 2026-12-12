@@ -230,7 +230,7 @@ function nextOcc(t){
 async function patchTask(id,fields){
   var t=findTask(id);if(!t)return;var before=Object.assign({},t);Object.assign(t,fields);render();
   try{var row=await q(sb.from('tasks').update(fields).eq('id',id).select().single());Object.assign(t,row);render();}
-  catch(e){Object.assign(t,before);render();err(e);}
+  catch(e){Object.assign(t,before);render();err(e);return null;}
   return before;
 }
 /* день, в который засчитывается выполнение: день задачи (срок или дата создания), а не день, когда нажал «Выполнено» */
@@ -238,23 +238,25 @@ function logDay(t){var td=T(),d=t.due_date||(t.created_at?keyOf(new Date(t.creat
 function logAt(l){var c=new Date(l.created_at),k=keyOf(c),tm=c.toTimeString().slice(0,5);return k===l.day?tm:'сделано '+fmtDM(k)+' в '+tm;}
 var CHEERS=['Готово','Отлично','Сделано','Так держать','Плюс одно дело'];
 async function completeTask(id){
-  var t=findTask(id);if(!t)return;var before=Object.assign({},t);var fields;var msg;
+  var t=findTask(id);if(!t)return false;var before=Object.assign({},t);var fields;var msg;
   if(t.recur!=='none'&&t.due_date){var n=nextOcc(t);fields={due_date:n.due_date,due_time:n.due_time,subs:(t.subs||[]).map(function(s){return Object.assign({},s,{done:false});})};msg='Следующий раз: '+dayWord(n.due_date).toLowerCase()+(n.due_time?' в '+n.due_time:'');}
   else{fields={done:true,done_at:new Date().toISOString(),done_by:ME};msg=SET.rewards?leftMsg(id):'Выполнено';}
   var logRow=null;
-  patchTask(id,fields);
-  try{logRow=await q(sb.from('task_log').insert({task_id:t.id,list_id:t.list_id,title:t.title,day:logDay(t)}).select().single());D.log.unshift(logRow);render();}catch(e){err(e);}
+  if(!await patchTask(id,fields))return false;
+  try{logRow=await q(sb.from('task_log').insert({task_id:t.id,list_id:t.list_id,title:t.title,day:logDay(before)}).select().single());D.log.unshift(logRow);render();}catch(e){err(e);}
   toast((SET.rewards?CHEERS[Math.floor(Math.random()*CHEERS.length)]+'. ':'')+msg,function(){
     patchTask(id,{done:before.done,done_at:before.done_at,done_by:before.done_by,due_date:before.due_date,due_time:before.due_time,subs:before.subs});
     if(logRow){D.log=D.log.filter(function(l){return l.id!==logRow.id;});sb.from('task_log').delete().eq('id',logRow.id).then(function(){});}
   });
+  return true;
 }
 function leftMsg(exceptId){var n=myTasks().filter(function(t){return t.id!==exceptId&&!t.done&&groupOf(t)==='today';}).length;return n?'На сегодня осталось '+n:'На сегодня всё сделано';}
 async function reopenTask(id){
-  await patchTask(id,{done:false,done_at:null,done_by:null});
+  if(!await patchTask(id,{done:false,done_at:null,done_by:null}))return false;
   var l=D.log.filter(function(x){return x.task_id===id;})[0];
   if(l){D.log=D.log.filter(function(x){return x!==l;});sb.from('task_log').delete().eq('id',l.id).then(function(){});}
   render();toast('Задача снова в работе');
+  return true;
 }
 async function createTask(data,space){
   space=space||(spOn()?spNew():null);
@@ -398,6 +400,7 @@ function toast(text,undo){
 
 /* =================== Вход =================== */
 function authScreen(mode,msg){
+  if(window.ZadachiNotifications)window.ZadachiNotifications.unmount();
   applyTheme();
   var app=document.getElementById('app');
   var logo='<div class="logo"><b>'+I('check')+'</b>задачи</div>';
@@ -582,16 +585,46 @@ function startVoice(target){
 }
 
 /* помощник */
-var AS={msgs:[],busy:false,loaded:null};
-function asKey(){return 'zadachi-assistant-'+ME;}
-function asLoad(){if(AS.loaded===ME)return;AS.loaded=ME;try{AS.msgs=JSON.parse(localStorage.getItem(asKey())||'[]');}catch(e){AS.msgs=[];}}
-function asSave(){try{localStorage.setItem(asKey(),JSON.stringify(AS.msgs.slice(-40)));}catch(e){}}
+var AS={msgs:[],busy:false,loaded:null,threadId:null};
+function asCodexUrl(){
+  if(!window.ZADACHI_CODEX_URL)return null;
+  try{
+    var u=new URL(window.ZADACHI_CODEX_URL,location.href);
+    if(u.username||u.password||u.search||u.hash)return null;
+    if(u.protocol==='https:'||(u.protocol==='http:'&&['localhost','127.0.0.1'].indexOf(u.hostname)>=0))return u.href;
+  }catch(e){}
+  return null;
+}
+function asUsesCodex(){return SET.assistantProvider==='codex'&&!!asCodexUrl();}
+function asProviderName(){return window.ZADACHI_CODEX_LABEL==='OpenAI'?'OpenAI':'Codex';}
+function asKey(){return 'zadachi-assistant-'+ME+(asUsesCodex()?'-codex':'');}
+function asLoad(){
+  var key=asKey();if(AS.loaded===key)return;
+  AS.loaded=key;AS.msgs=[];AS.threadId=null;
+  try{
+    var saved=JSON.parse(localStorage.getItem(key)||'[]');
+    if(Array.isArray(saved)){AS.msgs=saved;return;}
+    if(saved&&Array.isArray(saved.messages))AS.msgs=saved.messages;
+    AS.msgs.forEach(function(message){(message.actions||[]).forEach(function(action){delete action._pending;});});
+    if(saved&&typeof saved.threadId==='string')AS.threadId=saved.threadId;
+  }catch(e){}
+}
+function asSave(){
+  try{
+    var messages=AS.msgs.slice(-40);
+    localStorage.setItem(AS.loaded,JSON.stringify(AS.loaded.endsWith('-codex')?{messages:messages,threadId:AS.threadId}:messages));
+  }catch(e){}
+}
 function nl(s){return esc(s).replace(/\n/g,'<br>');}
 function assistantView(){
   asLoad();
-  var h='<div class="top"><div><div class="date">'+fmtLong(T())+'</div><h1 class="dh">Помощник</h1></div>'+(SET.assistant&&AS.msgs.length?'<button class="btn2" data-a="asClear">Очистить</button>':'')+'</div>';
+  var h='<div class="top"><div><div class="date">'+fmtLong(T())+'</div><h1 class="dh">Помощник</h1></div>'+(SET.assistant&&AS.msgs.length?'<button class="btn2" data-a="asClear"'+(AS.busy?' disabled':'')+'>'+(asUsesCodex()?'Новый диалог':'Очистить')+'</button>':'')+'</div>';
+  if(asCodexUrl())h+='<div class="chipsrow" aria-label="Помощник">'+['claude','codex'].map(function(provider){
+    var current=(provider==='codex')===asUsesCodex();
+    return '<button class="fchip'+(current?' on':'')+'" data-a="asProvider" data-v="'+provider+'" aria-pressed="'+current+'"'+(AS.busy?' disabled':'')+'>'+(provider==='codex'?asProviderName():'Claude')+'</button>';
+  }).join('')+'</div>';
   if(!SET.assistant){
-    return h+'<div class="fields" style="margin-top:18px;padding:18px;display:flex;flex-direction:column;gap:12px"><div style="font-size:16px;line-height:1.5">Помощник на основе Claude смотрит твои задачи, привычки и заметки, составляет план на день, находит в заметках дела и предлагает задачи со сроками. Сам он ничего не меняет: каждую задачу и перенос ты подтверждаешь.</div><div class="muted" style="font-size:14px;line-height:1.5">Когда ты пользуешься помощником, эти данные отправляются в Claude (Anthropic) для обработки. Выключить можно в любой момент в настройках.</div><button class="btn" data-a="asOn">'+I('spark')+'Включить помощника</button></div>';
+    return h+'<div class="fields" style="margin-top:18px;padding:18px;display:flex;flex-direction:column;gap:12px"><div style="font-size:16px;line-height:1.5">Помощник составляет план на день, находит дела в заметках и предлагает изменения. Ты выбираешь, какие из них применить.</div><div class="muted" style="font-size:14px;line-height:1.5">При запросе выбранный помощник обрабатывает данные приложения. Сейчас выбран '+(asUsesCodex()?asProviderName():'Claude (Anthropic)')+'.</div><button class="btn" data-a="asOn">'+I('spark')+'Включить помощника</button></div>';
   }
   h+='<div class="chipsrow"><button class="fchip" data-a="asPlan"'+(AS.busy?' disabled':'')+'>'+I('sun')+'План на сегодня</button><button class="fchip" data-a="asNotes"'+(AS.busy?' disabled':'')+'>'+I('note')+'Разобрать заметки</button></div>';
   h+='<div class="chat" id="chat">';
@@ -608,6 +641,10 @@ function assistantView(){
     });
     (m.moves||[]).forEach(function(mv,vi){var tk=findTask(mv.task_id);if(!tk)return;
       h+='<div class="prop"><div style="flex:1;min-width:0"><b>'+esc(tk.title)+'</b><div class="meta"><span>'+I('move')+(mv.due_date?'на '+dayWord(mv.due_date).toLowerCase():'без срока')+'</span>'+(mv.reason?'<span>'+esc(mv.reason)+'</span>':'')+'</div></div>'+(mv._done?'<span class="badge">перенесено</span>':'<button class="btn2" data-a="asMove" data-v="'+mi+':'+vi+'">Перенести</button>')+'</div>';});
+    (m.actions||[]).forEach(function(action,ai){
+      var summary=asActionSummary(action);
+      if(summary)h+='<div class="prop"><div style="flex:1;min-width:0"><b>'+esc(summary.title)+'</b><div>'+nl(summary.details)+'</div></div>'+(action._done?'<span class="badge">применено</span>':'<button class="btn2" data-a="asApply" data-v="'+mi+':'+ai+'"'+(action._pending?' disabled':'')+'>Применить</button>')+'</div>';
+    });
     if(open>1)h+='<button class="btn2" style="margin-top:8px" data-a="asAddAll" data-v="'+mi+'">Добавить все ('+open+')</button>';
     h+='</div>';
   });
@@ -615,18 +652,81 @@ function assistantView(){
   h+='</div><form class="composer" id="asform" autocomplete="off"><textarea id="asin" rows="1" placeholder="'+(SR?'Напиши или скажи помощнику':'Напиши помощнику')+'" aria-label="Сообщение помощнику"></textarea>'+micBtn('as')+'<button class="btn" aria-label="Отправить"'+(AS.busy?' disabled':'')+'>'+I('send')+'</button></form>';
   return h;
 }
+function asActionSummary(action){
+  if(action.type==='task_edit'){
+    var task=findTask(action.task_id);if(!task)return null;
+    var changes=[];
+    if(typeof action.title==='string')changes.push('Название: '+action.title);
+    if(typeof action.details==='string')changes.push('Описание: '+(action.details||'очистить'));
+    if(Number.isInteger(action.prio)&&action.prio>=0&&action.prio<=3)changes.push('Приоритет: '+['Обычный','Важно','Очень важно','Срочно'][action.prio]);
+    return changes.length?{title:'Изменить задачу «'+task.title+'»',details:changes.join('\n')}:null;
+  }
+  if(action.type==='note_create')return {title:'Создать заметку «'+action.title+'»',details:action.body||''};
+  if(action.type==='note_edit'){
+    var note=findNote(action.note_id);if(!note||note.owner!==ME)return null;
+    var nextTitle=typeof action.title==='string'?'Название: '+action.title:'';
+    var body=typeof action.body==='string'?'Новый текст:\n'+action.body:'';
+    return {title:'Изменить заметку «'+note.title+'»',details:[nextTitle,body].filter(Boolean).join('\n')};
+  }
+  return null;
+}
+function asContext(mode,noteId){
+  var currentSpace=spCur();
+  var tasks=D.tasks.filter(function(t){return mineVisible(t)&&!hiddenTask(t);}).sort(function(a,b){
+    return Number(a.done)-Number(b.done)||Number(inSp('task',b))-Number(inSp('task',a))||String(a.due_date||'9999').localeCompare(String(b.due_date||'9999'));
+  });
+  var fridge=window.FRIDGE&&window.FRIDGE._F;
+  return {mode:mode,today:T(),now:nowHM(),timezone:SET.tz||null,note_id:noteId||null,space:spName(currentSpace)||null,
+    tasks:tasks.slice(0,85).map(function(t){var l=listOf(t);return {id:t.id,title:t.title.slice(0,200),details:(t.details||'').slice(0,180),due_date:t.due_date,due_time:t.due_time,prio:t.prio,done:t.done,status:t.status,list:l?l.name:null,space:spName(spOf('task',t))};}),
+    lists:D.lists.filter(function(l){return !l.hidden;}).slice(0,60).map(function(l){return l.name;}),
+    notes:D.notes.slice().sort(function(a,b){return Number(b.id===noteId)-Number(a.id===noteId)||String(b.updated_at).localeCompare(String(a.updated_at));}).slice(0,18).map(function(n){return {id:n.id,title:(n.title||'').slice(0,200),body:(n.body||'').slice(0,n.id===noteId?4500:550),daily:n.daily,space:spName(spOf('note',n))};}),
+    habits:D.habits.filter(function(h){return !h.finished;}).slice(0,30).map(function(h){return {name:h.name,paused:h.paused,completedToday:hDone(h,T())};}),
+    diary:D.log.slice(0,25).map(function(l){return {title:l.title,day:l.day};}),
+    fridge:fridge&&fridge.kitchen?(fridge.items||[]).slice(0,40).map(function(p){return {name:p.name,qty:p.qty,unit:p.unit,expires:p.expires};}):[]
+  };
+}
+async function asAskCodex(message,mode,noteId){
+  var session=await q(sb.auth.getSession());
+  if(!session.session||session.session.user.id!==ME)throw new Error('Войди в аккаунт ещё раз');
+  if(window.FRIDGE&&window.FRIDGE._F.state==='idle')await window.FRIDGE._load();
+  var url=new URL(asCodexUrl());
+  var headers={'Content-Type':'application/json',Authorization:'Bearer '+session.session.access_token};
+  if(url.origin===new URL(SUPA_URL).origin)headers.apikey=SUPA_KEY;
+  var history=AS.msgs.slice(0,-1).filter(function(m){return !m.error;}).slice(-8).map(function(m){return {role:m.role,content:m.content.slice(0,1800)};});
+  var body={message:message,threadId:AS.threadId||undefined,context:asContext(mode,noteId),history:history};
+  var encoded=JSON.stringify(body),encoder=new TextEncoder();
+  var trimLists=[body.context.tasks,body.context.notes,body.history];
+  while(encoder.encode(encoded).length>120000){
+    var longest=trimLists.reduce(function(a,b){return a.length>=b.length?a:b;});
+    if(longest.length<=1)throw new Error('Сократи запрос или контекст.');
+    if(longest===body.history)longest.shift();else longest.pop();
+    encoded=JSON.stringify(body);
+  }
+  var response=await fetch(url,{method:'POST',headers:headers,body:encoded});
+  var result=await response.json().catch(function(){return {};});
+  if(!response.ok)throw new Error(result.error||('Codex недоступен ('+response.status+')'));
+  if(typeof result.reply!=='string'||typeof result.threadId!=='string')throw new Error('Codex вернул ответ в неожиданном формате');
+  AS.threadId=result.threadId;
+  return result;
+}
 async function askAssistant(mode,label,noteId,opts){
   if(AS.busy)return;asLoad();
+  var codex=asUsesCodex();
   var history=AS.msgs.filter(function(m){return !m.error;}).map(function(m){var c=m.content;if(m.role==='assistant'&&m.tasks&&m.tasks.length)c+='\n(предложено: '+m.tasks.map(function(t){return t.title;}).join('; ')+')';return{role:m.role,content:c};});
   AS.msgs.push({role:'user',content:label});
   if(mode==='chat')history.push({role:'user',content:label});
   AS.busy=true;asSave();UI.view='assistant';render();asScroll();
   try{
-    var r=await sb.functions.invoke(FN_NAME,{body:{mode:mode,messages:history.slice(-12),today:T(),now:fmtLong(T())+', '+nowHM(),note_id:noteId||null}});
-    if(r.error){var msg=r.error.message;try{var j=await r.error.context.json();if(j&&j.error)msg=j.error;}catch(x){}throw new Error(msg);}
-    var a=r.data||{};AS.msgs.push({role:'assistant',content:a.reply||'Готово.',tasks:a.tasks||[],moves:a.moves||[],questions:a.questions||[]});
-    var auto=opts&&opts.autoAdd&&(a.tasks||[]).length&&!(a.questions||[]).length&&a.tasks.length<=5;
-  }catch(e){AS.msgs.push({role:'assistant',error:true,content:'Не получилось: '+(e.message||'ошибка связи')+(/Failed to send|fetch/i.test(e.message||'')?'. Проверь, что функция помощника (hyper-function) опубликована в Supabase.':'')});}
+    var a;
+    if(codex)a=await asAskCodex(label,mode,noteId);
+    else{
+      var r=await sb.functions.invoke(FN_NAME,{body:{mode:mode,messages:history.slice(-12),today:T(),now:fmtLong(T())+', '+nowHM(),note_id:noteId||null}});
+      if(r.error){var msg=r.error.message;try{var j=await r.error.context.json();if(j&&j.error)msg=j.error;}catch(x){}throw new Error(msg);}
+      a=r.data||{};
+    }
+    AS.msgs.push({role:'assistant',content:a.reply||'Готово.',tasks:a.tasks||[],moves:a.moves||[],questions:a.questions||[],actions:codex?a.actions||[]:[]});
+    var auto=!codex&&opts&&opts.autoAdd&&(a.tasks||[]).length&&!(a.questions||[]).length&&a.tasks.length<=5;
+  }catch(e){AS.msgs.push({role:'assistant',error:true,content:'Не получилось: '+(e.message||'ошибка связи')+(!codex&&/Failed to send|fetch/i.test(e.message||'')?'. Проверь, что функция помощника (hyper-function) опубликована в Supabase.':'')});}
   AS.busy=false;asSave();render();asScroll();
   if(typeof auto!=='undefined'&&auto){var mi=AS.msgs.length-1,n=0;for(var i=0;i<AS.msgs[mi].tasks.length;i++){if(await asAddTask(mi,i))n++;}if(n)toast(n===1?'Задача добавлена: '+AS.msgs[mi].tasks[0].title:'Добавлено задач: '+n);}
 }
@@ -641,7 +741,7 @@ async function asAddTask(mi,ti){var m=AS.msgs[mi],t=m&&m.tasks[ti];if(!t||t._add
 function sidebar(){
   var nav=function(v,icn,t,n){return '<button class="'+(UI.view===v&&(v!=='tasks'||UI.filter==='all')?'on':'')+'" data-a="go" data-v="'+v+'">'+I(icn)+'<span class="l">'+t+'</span>'+(n?'<span class="n">'+n+'</span>':'')+'</button>';};
   var todayN=myTasks().filter(function(t){return !t.done&&!hiddenTask(t)&&groupOf(t)==='today';}).length;
-  var h='<div class="logo" style="padding:0 12px"><b>'+I('check')+'</b>задачи</div><div class="nav">'+nav('tasks','sun','Задачи',todayN||'')+nav('inbox','inbox','Входящие',inbox().length||'')+nav('calendar','cal','Календарь')+nav('habits','drop','Привычки')+nav('diary','book','Дневник')+nav('notes','note','Заметки')+nav('assistant','spark','Помощник')+'</div>'+(spOn()?'<div class="nav"><div class="t">Пространства</div>'+spList().concat([{id:'all',name:'Все'}]).map(function(p){return '<button class="'+(spCur()===p.id?'on':'')+'" data-a="spGo" data-v="'+esc(p.id)+'">'+I(p.id==='all'?'list':'menu')+'<span class="l">'+esc(p.name)+'</span></button>';}).join('')+'</div>':'')+'<div class="nav"><div class="t">Кухня</div>'+nav('fridge','fridge','Холодильник')+'</div>';
+  var h='<div class="logo" style="padding:0 12px"><b>'+I('check')+'</b>задачи</div><div class="nav">'+nav('tasks','sun','Задачи',todayN||'')+nav('work','list','Работа')+nav('inbox','inbox','Входящие',inbox().length||'')+nav('calendar','cal','Календарь')+nav('habits','drop','Привычки')+nav('diary','book','Дневник')+nav('notes','note','Заметки')+nav('assistant','spark','Помощник')+'</div>'+(spOn()?'<div class="nav"><div class="t">Пространства</div>'+spList().concat([{id:'all',name:'Все'}]).map(function(p){return '<button class="'+(spCur()===p.id?'on':'')+'" data-a="spGo" data-v="'+esc(p.id)+'">'+I(p.id==='all'?'list':'menu')+'<span class="l">'+esc(p.name)+'</span></button>';}).join('')+'</div>':'')+'<div class="nav"><div class="t">Кухня</div>'+nav('fridge','fridge','Холодильник')+'</div>';
   var own=myLists().filter(function(l){return !isShared(l);}),sh=myLists().filter(isShared);
   var li=function(l){var n=myTasks().filter(function(t){return t.list_id===l.id&&!t.done;}).length;return '<button class="'+(UI.view==='tasks'&&UI.filter===l.id?'on':'')+'" data-a="filter" data-v="'+l.id+'"><i class="dot" style="--c:'+esc(l.color)+'"></i><span class="l">'+esc(l.name)+'</span><span class="n">'+(l.hidden?I('eyeoff'):'')+(n||'')+'</span></button>';};
   h+='<div class="nav"><div class="t">Списки</div>'+own.map(li).join('')+'<button data-a="listNew">'+I('plus')+'<span class="l">Новый список</span></button></div>';
@@ -652,7 +752,7 @@ function sidebar(){
 function bottomNav(){
   var b=function(v,icn,t,extra){return '<button class="'+(UI.view===v?'on':'')+'" data-a="go" data-v="'+v+'" aria-current="'+(UI.view===v?'page':'false')+'"><span class="cnt">'+I(icn)+(extra||'')+'</span>'+t+'</button>';};
   var n=inbox().length;
-  return '<nav class="bnav"><div class="in">'+b('tasks','tasks','Задачи')+b('calendar','cal','Календарь')+b('assistant','spark','Помощник')+b('notes','note','Заметки')+b('fridge','fridge','Холодильник')+b('more','menu','Ещё',n?'<em>'+n+'</em>':'')+'</div></nav>';
+  return '<nav class="bnav"><div class="in">'+b('tasks','tasks','Задачи')+b('work','list','Работа')+b('calendar','cal','Календарь')+b('notes','note','Заметки')+b('fridge','fridge','Холодильник')+b('more','menu','Ещё',n?'<em>'+n+'</em>':'')+'</div></nav>';
 }
 function moreView(){
   var n=inbox().length;
@@ -660,7 +760,7 @@ function moreView(){
   return '<div class="top"><div><div class="date">'+fmtLong(T())+'</div><h1 class="dh">Ещё</h1></div></div><div class="fields" style="margin-top:18px">'+r('inbox','inbox','Входящие',n?'<span class="badge">'+n+'</span>':'')+r('habits','drop','Привычки')+r('diary','book','Дневник')+'<button class="lrow" data-a="lists">'+I('list')+'<b>Списки</b>'+I('right')+'</button><button class="lrow" data-a="settings">'+I('gear')+'<b>Настройки</b>'+I('right')+'</button></div>';
 }
 function mainContent(){
-  switch(UI.view){case'inbox':return inboxView();case'calendar':return calView();case'diary':return diaryView();case'habits':return habitsView();case'notes':return notesView();case'more':return moreView();case'assistant':return assistantView();case'fridge':return window.FRIDGE?window.FRIDGE.view():'<div class="empty">Загружаю…</div>';default:return tasksView();}
+  switch(UI.view){case'inbox':return inboxView();case'calendar':return calView();case'diary':return diaryView();case'habits':return habitsView();case'notes':return notesView();case'more':return moreView();case'assistant':return assistantView();case'work':return window.ZadachiWork?window.ZadachiWork.view():tasksView();case'fridge':return window.FRIDGE?window.FRIDGE.view():'<div class="empty">Загружаю…</div>';default:return tasksView();}
 }
 function render(){
   if(!ME)return;
@@ -670,7 +770,13 @@ function render(){
   if(ae&&(ae.tagName==='INPUT'||ae.tagName==='TEXTAREA')&&ae.closest('#app')){var fm=ae.form;keep={id:ae.id,cf:fm&&fm.getAttribute('data-cform'),sf:fm&&fm.getAttribute('data-subform'),v:ae.value,pos:ae.selectionStart};}
   var detail='';
   if(pc){var t=UI.sel&&findTask(UI.sel);detail=t?'<aside class="detail" aria-label="Задача">'+detailHead(t)+'<div class="sb">'+taskDetail(t)+'</div><div class="sf">'+taskActions(t)+'</div></aside>':'<aside class="detail empty">Выбери задачу, чтобы увидеть подробности</aside>';}
-  app.innerHTML='<div class="shell">'+(pc?'<aside class="side">'+sidebar()+'</aside>':'')+'<main class="main"><div class="wrap">'+(['tasks','calendar','habits','diary','notes'].indexOf(UI.view)>=0?spTabs():'')+mainContent()+'</div></main>'+detail+'</div>'+(pc?'':bottomNav()+(UI.view==='tasks'||UI.view==='calendar'?'<button class="fab" data-a="add" aria-label="Новая задача">'+I('plus')+'</button>':UI.view==='fridge'&&window.FRIDGE&&window.FRIDGE.hasKitchen()?'<button class="fab" data-a="frAdd" aria-label="Добавить продукт">'+I('plus')+'</button>':''));
+  var globalActions='<div class="global-actions">'+(!pc&&UI.view!=='assistant'?'<button type="button" class="btn2" data-a="go" data-v="assistant">'+I('spark')+'Помощник</button>':'')+'<span id="zadachi-notifications"></span></div>';
+  app.innerHTML='<div class="shell">'+(pc?'<aside class="side">'+sidebar()+'</aside>':'')+'<main class="main"><div class="wrap">'+globalActions+(['tasks','calendar','habits','diary','notes'].indexOf(UI.view)>=0?spTabs():'')+mainContent()+'</div></main>'+detail+'</div>'+(pc?'':bottomNav()+(UI.view==='tasks'||UI.view==='calendar'?'<button class="fab" data-a="add" aria-label="Новая задача">'+I('plus')+'</button>':UI.view==='fridge'&&window.FRIDGE&&window.FRIDGE.hasKitchen()?'<button class="fab" data-a="frAdd" aria-label="Добавить продукт">'+I('plus')+'</button>':''));
+  if(window.ZadachiNotifications)window.ZadachiNotifications.mount(document.getElementById('zadachi-notifications'),{
+    userId:ME,tasks:D.tasks.filter(function(t){return mineVisible(t)&&!hiddenTask(t);}),log:D.log.filter(function(l){return l.user_id===ME;}),
+    schedule:SET.hours,icon:I,openTask:openTask,openSettings:A.settings,openSummary:function(){A.go('diary');},
+    work:function(){return window.ZadachiWork?window.ZadachiWork.notices():[];}
+  });
   var m2=app.querySelector('.main');if(m2)m2.scrollTop=scroll;
   bindMain();
   if(keep){var el=keep.id?document.getElementById(keep.id):keep.cf?document.querySelector('form[data-cform="'+keep.cf+'"] input'):keep.sf?document.querySelector('form[data-subform="'+keep.sf+'"] input'):null;
@@ -680,6 +786,7 @@ function render(){
 }
 function bindMain(){
   if(UI.view==='fridge'&&window.FRIDGE)window.FRIDGE.bindMain();
+  if(UI.view==='work'&&window.ZadachiWork)window.ZadachiWork.bind();
   var f=document.getElementById('quick');
   if(f){var qi=document.getElementById('qin');qi.addEventListener('input',function(){UI.quick=qi.value;});
     f.addEventListener('submit',async function(e){e.preventDefault();var v=qi.value.trim();if(!v)return;var p=parseQuick(v);if(!p.title){toast('Напиши, что нужно сделать');return;}
@@ -707,6 +814,7 @@ function taskDetail(t){
   h+=taskChecklist(t);
   h+='<div class="fields">'+rows.map(function(r){return '<div class="fr">'+I(r[0])+'<span>'+r[1]+'</span><b style="font-weight:500;text-align:right">'+esc(r[2])+'</b></div>';}).join('')+'</div>';
   if(t.details)h+='<div style="white-space:pre-line;line-height:1.5">'+esc(t.details)+'</div>';
+  if(window.ZadachiWork)h+=window.ZadachiWork.sourceLink(t);
   var cm=D.comments[t.id];
   h+='<div><div class="gl">Комментарии</div>'+(cm?cm.map(function(c){return '<div class="cmt" style="margin-bottom:10px"><span class="av">'+esc(pname(c.user_id).slice(0,1))+'</span><div><small>'+esc(pname(c.user_id))+' · '+new Date(c.created_at).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+'</small><br>'+esc(c.body)+'</div></div>';}).join('')||'<div class="muted" style="font-size:14px;margin-bottom:8px">Пока нет</div>':'<div class="muted" style="font-size:14px">Загружаю…</div>')+'<form class="inrow" data-cform="'+t.id+'"><input class="fld" name="c" placeholder="Написать комментарий" aria-label="Комментарий"><button class="btn" aria-label="Отправить комментарий">'+I('send')+'</button></form></div>';
   if(!cm)loadComments(t.id);
@@ -880,7 +988,7 @@ function settingsForm(){
   h+=chips('Вид',[['auto','Авто'],['pc','Для ПК'],['phone','Для телефона']],SET.layout,'s_layout','«Авто» выбирает сам по ширине экрана');
   h+=spSettings();
   h+=chips('Незавершённые задачи',[['1','Переносить на сегодня'],['0','Оставлять в «Просрочено»']],SET.autoMove?'1':'0','s_autoMove');
-  h+=chips('Помощник Claude',[['1','Включён'],['0','Выключен']],SET.assistant?'1':'0','s_assistant','Когда пользуешься помощником, твои задачи, привычки и заметки отправляются в Claude (Anthropic) для обработки.');
+  h+=chips('Помощник '+(asUsesCodex()?asProviderName():'Claude'),[['1','Включён'],['0','Выключен']],SET.assistant?'1':'0','s_assistant','При запросе выбранный помощник обрабатывает данные приложения.');
   h+=chips('Поздравления и анимации',[['1','Включены'],['0','Выключены']],SET.rewards?'1':'0','s_rewards');
   var df=SET.def;
   h+='<div class="rulebox"><div class="gl" style="margin:0;font-size:15px;color:var(--ink)">Новая задача по умолчанию</div>';
@@ -1008,7 +1116,7 @@ async function moveTask(id,date){
 /* =================== Действия =================== */
 var A={
   toLogin:function(){authScreen('login');},toReset:function(){authScreen('reset');},
-  go:function(v){UI.view=v;if(v==='tasks')UI.filter='all';UI.sel=null;render();try{window.scrollTo(0,0);}catch(e){}},
+  go:function(v){UI.view=v;if(v==='tasks')UI.filter='all';if(v==='work'&&window.ZadachiWork)window.ZadachiWork.enter();UI.sel=null;render();try{window.scrollTo(0,0);}catch(e){}},
   filter:function(v){UI.view='tasks';UI.filter=v;UI.sel=null;render();},
   add:function(){var qi=document.getElementById('qin');var v=qi&&qi.value.trim();if(v){var p=parseQuick(v);UI.quick='';openAdd(p.title,p.due_date?{due_date:p.due_date,due_time:p.due_time,tpl:null}:{});}else openAdd('');},
   chk:function(v,id,el){var t=findTask(id);if(!t)return;if(el&&SET.rewards){el.classList.add('pop');}if(t.done)reopenTask(id);else completeTask(id);},
@@ -1043,7 +1151,7 @@ var A={
     if(s.due_date&&s.recur==='custom'&&s.rule&&s.rule.unit==='week'&&!(s.rule.days&&s.rule.days.length)){toast('Выбери хотя бы один день недели');return;}
     var rule={};if(s.due_date&&s.recur==='custom'){rule=Object.assign({},s.rule);rule.every=Math.max(1,+rule.every||1);if(rule.unit==='month'&&(rule.mode||'date')==='date')rule.mday=fromKey(s.due_date).getDate();}
     var f={title:s.title.trim(),details:s.details||'',list_id:s.list_id||null,prio:+s.prio||0,due_date:s.due_date||null,due_time:s.due_date?(s.due_time||null):null,remind_every:s.due_date&&s.due_time?+s.remind_every||0:0,remind_times:+s.remind_times||0,remind_at:s.remind_at||[],recur:s.due_date?s.recur:'none',recur_n:+s.recur_n||2,recur_days:s.recur_days||[],rule:rule};
-    if(s.id){closeSheet();await patchTask(s.id,f);if(spOn()&&s.space&&spOf('task',findTask(s.id))!==s.space)setSp('task',s.id,s.space);render();toast('Сохранено');return;}
+    if(s.id){s.saving=true;renderSheet();var saved=await patchTask(s.id,f);s.saving=false;if(!saved){renderSheet();return;}closeSheet();if(spOn()&&s.space&&spOf('task',findTask(s.id))!==s.space)await setSp('task',s.id,s.space);render();toast('Сохранено');return;}
     f.subs=(s.subs||[]).filter(function(sub){return sub.t.trim();}).map(function(sub){return {id:sub.id,t:sub.t.trim(),done:false};});
     s.saving=true;
     renderSheet();
@@ -1163,7 +1271,7 @@ var A={
   passSave:async function(v,id,el){var a=document.getElementById('p1').value,b=document.getElementById('p2').value,e=document.getElementById('perr');
     if(a.length<8){e.textContent='Нужно минимум 8 символов';return;}if(a!==b){e.textContent='Пароли не совпадают';return;}
     el.disabled=true;try{await q(sb.auth.updateUser({password:a}));closeSheet();toast('Пароль изменён');}catch(x){e.textContent=/same/i.test(x.message)?'Новый пароль совпадает со старым':x.message;el.disabled=false;}},
-  spGo:function(v){UI.space=v;try{localStorage.setItem(spKey(),v);}catch(e){}if(UI.view==='tasks'&&UI.filter!=='all'){var l=findList(UI.filter);if(!l||!inSp('list',l))UI.filter='all';}UI.sel=null;render();},
+  spGo:function(v){UI.space=v;try{localStorage.setItem(spKey(),v);}catch(e){}if(window.ZadachiWork&&window.ZadachiWork.isWorkSpace(v)&&(UI.view==='tasks'||UI.view==='work'))UI.view='work';else if(UI.view==='work')UI.view='tasks';if(UI.view==='tasks'&&UI.filter!=='all'){var l=findList(UI.filter);if(!l||!inSp('list',l))UI.filter='all';}UI.sel=null;render();},
   spUp:function(v){var l=spList(),x=l.filter(function(p){return p.id===v;})[0];if(!x)return;SET.spaces.list=[x].concat(l.filter(function(p){return p!==x;}));saveSettings();renderSheet();render();toast('Главное пространство: '+x.name);},
   spDel:async function(v){var x=spList().filter(function(p){return p.id===v;})[0];if(!x||spList().length<2)return;
     if(!confirm('Удалить пространство «'+x.name+'»? Его задачи, привычки и заметки не удалятся, а перейдут в «'+spList()[0].name+'».'))return;
@@ -1182,12 +1290,49 @@ var A={
   tpCancel:function(){TP=null;tpRender();},
   htime:function(v){var a=UI.sheet.times=UI.sheet.times||[],i=a.indexOf(v);if(i>=0)a.splice(i,1);else a.push(v);a.sort();renderSheet();},
   asOn:function(){SET.assistant=true;saveSettings();render();},
-  asClear:function(){if(!confirm('Очистить переписку с помощником?'))return;AS.msgs=[];asSave();render();},
+  asProvider:function(v){
+    if(AS.busy||!asCodexUrl()||['claude','codex'].indexOf(v)<0||((v==='codex')===asUsesCodex()))return;
+    SET.assistantProvider=v;SET.assistant=false;asLoad();saveSettings();render();
+  },
+  asClear:function(){
+    if(AS.busy||!confirm(asUsesCodex()?'Начать новый диалог?':'Очистить переписку с помощником?'))return;
+    AS.msgs=[];AS.threadId=null;asSave();render();
+  },
   asPlan:function(){askAssistant('plan','План на сегодня');},
   asNotes:function(){askAssistant('notes','Разобрать заметки');},
   asAdd:async function(v){var p=v.split(':');var r=await asAddTask(+p[0],+p[1]);if(r)toast('Добавлено: '+r.title);},
   asAddAll:async function(v){var m=AS.msgs[+v],n=0;for(var i=0;i<m.tasks.length;i++){if(!m.tasks[i]._added&&await asAddTask(+v,i))n++;}toast('Добавлено задач: '+n);},
-  asMove:async function(v){var p=v.split(':'),mv=AS.msgs[+p[0]].moves[+p[1]];var f={due_date:/^\d{4}-\d{2}-\d{2}$/.test(mv.due_date||'')?mv.due_date:null};if(!f.due_date){f.due_time=null;f.recur='none';}await patchTask(mv.task_id,f);mv._done=true;asSave();render();toast('Перенесено');},
+  asMove:async function(v){var p=v.split(':'),mv=AS.msgs[+p[0]].moves[+p[1]];var f={due_date:/^\d{4}-\d{2}-\d{2}$/.test(mv.due_date||'')?mv.due_date:null};if(!f.due_date){f.due_time=null;f.recur='none';}if(!await patchTask(mv.task_id,f))return;mv._done=true;asSave();render();toast('Перенесено');},
+  asApply:async function(v){
+    var p=v.split(':'),m=AS.msgs[+p[0]],action=m&&m.actions&&m.actions[+p[1]];
+    if(!action||action._done||action._pending||!asActionSummary(action))return;
+    action._pending=true;render();
+    try{
+      var fields={};
+      if(action.type==='task_edit'){
+        if(typeof action.title==='string'&&action.title.trim())fields.title=action.title.trim().slice(0,200);
+        if(typeof action.details==='string')fields.details=action.details.slice(0,12000);
+        if(Number.isInteger(action.prio)&&action.prio>=0&&action.prio<=3)fields.prio=action.prio;
+        if(!Object.keys(fields).length||!await patchTask(action.task_id,fields))return;
+      }else{
+        if(typeof action.title==='string')fields.title=action.title.trim().slice(0,200);
+        if(typeof action.body==='string')fields.body=action.body.slice(0,12000);
+        if(!Object.keys(fields).length)return;
+        if(action.type==='note_create'){
+          var created=await q(sb.from('notes').insert(fields).select().single());
+          if(!findNote(created.id))D.notes.unshift(created);
+          if(spOn())await setSp('note',created.id,spNew());
+        }else if(action.type==='note_edit'){
+          var existing=findNote(action.note_id);
+          if(!existing||existing.owner!==ME)return;
+          var updated=await q(sb.from('notes').update(fields).eq('id',existing.id).select().single());
+          Object.assign(existing,updated);
+        }
+      }
+      action._done=true;toast('Изменение применено');
+    }catch(e){err(e);}
+    finally{delete action._pending;asSave();render();}
+  },
   noteAsk:function(){var n=findNote(UI.noteId);if(!n)return;if(!SET.assistant){closeNote();UI.view='assistant';render();return;}saveNote(n);closeNote();askAssistant('notes','Разобрать заметку «'+(n.title||'без названия')+'»',n.id);},
   pushOn:function(v,id,el){el.disabled=true;pushEnable();},
   pushOff:function(){pushDisable();},
@@ -1203,10 +1348,12 @@ function renderNote(){
   var root=document.getElementById('note'),n=UI.noteId&&findNote(UI.noteId);
   if(!n){root.innerHTML='';return;}
   var mine=n.owner===ME,nm=noteMembers(n.id),info=[];if(n.daily)info.push('Заметка дня');if(!mine)info.push('от '+pname(n.owner)+', общая');else if(nm.length)info.push('общая с '+nm.map(pname).join(', '));
-  root.innerHTML='<div class="editor"><div class="bar"><button class="iconbtn" data-a="noteBack" aria-label="Назад">'+I('left')+'</button><span class="sp"></span>'+(mine&&others().length?'<button class="btn2" data-a="noteShare">'+I('users')+'Поделиться</button>':'')+'<button class="btn2" data-a="noteAsk">'+I('spark')+'Разобрать</button><button class="btn2" data-a="noteTask">'+I('tasks')+'Задача</button><button class="iconbtn" data-a="noteDel" aria-label="'+(mine?'Удалить заметку':'Убрать у себя')+'">'+I(mine?'trash':'out')+'</button></div><div class="body">'+(info.length?'<div class="muted" style="font-size:13px">'+esc(info.join(' · '))+'</div>':'')+(spOn()?'<div class="chips">'+spList().map(function(p){var on=spOf('note',n)===p.id;return '<button class="chip'+(on?' on':'')+'" data-a="noteSp" data-v="'+esc(p.id)+'">'+esc(p.name)+'</button>';}).join('')+'</div>':'')+'<input id="nt" placeholder="Название" aria-label="Название заметки" value="'+esc(n.title)+'"><textarea id="nb" placeholder="Текст заметки" aria-label="Текст заметки">'+esc(n.body)+'</textarea></div></div>';
+  var workTools=window.ZadachiWork?window.ZadachiWork.noteTools(n):'';
+  root.innerHTML='<div class="editor"><div class="bar"><button class="iconbtn" data-a="noteBack" aria-label="Назад">'+I('left')+'</button><span class="sp"></span>'+(mine&&others().length?'<button class="btn2" data-a="noteShare">'+I('users')+'Поделиться</button>':'')+'<button class="btn2" data-a="noteAsk">'+I('spark')+'Разобрать</button><button class="btn2" data-a="noteTask">'+I('tasks')+'Задача</button><button class="iconbtn" data-a="noteDel" aria-label="'+(mine?'Удалить заметку':'Убрать у себя')+'">'+I(mine?'trash':'out')+'</button></div><div class="body">'+(info.length?'<div class="muted" style="font-size:13px">'+esc(info.join(' · '))+'</div>':'')+(spOn()?'<div class="chips">'+spList().map(function(p){var on=spOf('note',n)===p.id;return '<button class="chip'+(on?' on':'')+'" data-a="noteSp" data-v="'+esc(p.id)+'">'+esc(p.name)+'</button>';}).join('')+'</div>':'')+'<input id="nt" placeholder="Название" aria-label="Название заметки" value="'+esc(n.title)+'">'+workTools+'<textarea id="nb" placeholder="Текст заметки" aria-label="Текст заметки">'+esc(n.body)+'</textarea></div></div>';
   var ti=root.querySelector('#nt'),bo=root.querySelector('#nb');
   function upd(){n.title=ti.value;n.body=bo.value;n.updated_at=new Date().toISOString();clearTimeout(noteTimer);noteTimer=setTimeout(function(){saveNote(n);},600);}
   ti.addEventListener('input',upd);bo.addEventListener('input',upd);
+  if(window.ZadachiWork)window.ZadachiWork.bindNote(n,root);
   if(!n.title&&!n.body)setTimeout(function(){ti.focus();},150);
 }
 function saveNote(n){return q(sb.from('notes').update({title:n.title,body:n.body}).eq('id',n.id)).catch(err);}
@@ -1262,5 +1409,6 @@ start();
 window.__app={A:A,UI:UI,D:D,parseQuick:parseQuick,nextOcc:nextOcc};
 /* доступ для модуля «Холодильник» (fridge.js) — только чтение общих помощников, данные задач он не трогает */
 window.__core={sb:sb,get ME(){return ME;},UI:UI,A:A,I:I,esc:esc,toast:toast,err:err,q:q,T:T,addDays:addDays,diff:diff,dow:dow,fmt:fmt,fmtDM:fmtDM,fmtShort:fmtShort,fmtLong:fmtLong,dayWord:dayWord,pad:pad,plural:plural,cap:cap,render:render,renderSheet:renderSheet,closeSheet:closeSheet,prof:prof,pname:pname,others:others,isPC:isPC,micBtn:micBtn,uid:uid,nowHM:nowHM};
+window.__workCore={A,D,UI,get ME(){return ME;},get SET(){return SET;},I,esc,T,addDays,fmtLong,fmtDM,dayWord,render,toast,saveSettings,spList,spOn,spCur,spOf,spKey,spDef,mineVisible,hiddenTask,findTask,findNote,createTask,patchTask,completeTask,reopenTask,saveNote,uid};
 if(window.FRIDGE_BOOT)window.FRIDGE_BOOT();
 })();

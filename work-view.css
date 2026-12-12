@@ -1,0 +1,50 @@
+.work-space { display: grid; gap: 16px; min-width: 0; }
+.work-space h2 { margin: 0; font-size: 19px; }
+.work-focus, .work-daily, .work-date-form {
+  border: 1px solid var(--line); border-radius: 20px; padding: 16px; background: var(--card, var(--bg));
+}
+.work-focus-current, .work-daily, .work-board-head {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+}
+.work-focus p, .work-daily p { margin: 5px 0 0; color: var(--muted); white-space: pre-line; }
+.work-focus-title { text-align: left; font-weight: 700; font-size: 20px; }
+.work-focus-actions, .work-summary, .work-note-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.work-label, .work-meta { font-size: 13px; color: var(--muted); }
+.work-focus details { margin-top: 12px; }
+.work-focus summary { cursor: pointer; }
+.work-focus ul { margin: 8px 0 0; padding: 0; list-style: none; }
+.work-focus li { display: flex; gap: 12px; align-items: center; justify-content: space-between; margin: 6px 0; }
+.work-return-title { text-align: left; }
+.work-board {
+  display: grid; grid-template-columns: repeat(var(--work-columns), minmax(185px, 1fr)); gap: 10px;
+  overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; padding-bottom: 6px;
+}
+.work-column { min-height: 132px; border: 1px solid var(--line); border-radius: 16px; padding: 9px; scroll-snap-align: start; }
+.work-column.is-drag-over { outline: 2px solid var(--acc); outline-offset: -2px; }
+.work-column h3 { margin: 2px 0 10px; font-size: 14px; display: flex; justify-content: space-between; gap: 8px; }
+.work-column h3 span, .work-column-empty { color: var(--muted); font-weight: 400; }
+.work-column-empty { margin: 0; font-size: 13px; }
+.work-task {
+  display: grid; gap: 6px; border: 1px solid var(--line); border-radius: 12px; padding: 9px;
+  margin-bottom: 7px; background: var(--card, var(--bg)); overflow-wrap: anywhere;
+}
+.work-task:last-child { margin-bottom: 0; }
+.work-task-title { text-align: left; font-weight: 650; }
+.work-meta, .work-task-controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.work-task-controls label { display: grid; gap: 3px; font-size: 11px; color: var(--muted); }
+.work-task-controls select { max-width: 140px; min-height: 30px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--bg); font-size: 12px; }
+.work-task-edit, .work-text-button { display: inline-flex; gap: 4px; align-items: center; font-size: 13px; min-height: 32px; text-align: left; }
+.work-task-edit svg { width: 14px; height: 14px; }
+.work-date-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.work-date-form label { display: grid; margin-right: auto; font-size: 14px; }
+.work-date-form label span { color: var(--muted); }
+.work-note-preview { border: 1px solid var(--line); border-radius: 12px; padding: 10px; }
+.work-note-preview p { margin: 5px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.work-table-scroll { overflow: auto; }
+.work-note-preview table { border-collapse: collapse; }
+.work-note-preview th, .work-note-preview td { border: 1px solid var(--line); padding: 6px 9px; text-align: left; }
+@media (max-width: 640px) {
+  .work-board { grid-template-columns: repeat(var(--work-columns), minmax(74%, 1fr)); }
+  .work-focus, .work-daily { padding: 12px; }
+  .work-task-controls select { min-height: 40px; }
+}

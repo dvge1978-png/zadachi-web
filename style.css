@@ -360,3 +360,6 @@ body.pc .composer{bottom:16px}
 .sptabs::-webkit-scrollbar{display:none}
 .sptabs button{flex-shrink:0;height:34px;padding:0 16px;border-radius:17px;font-size:14px;font-weight:600;color:var(--muted);white-space:nowrap}
 .sptabs button.on{background:var(--ink);color:var(--bg)}
+
+.global-actions{display:flex;justify-content:flex-end;align-items:center;gap:8px;min-height:40px;margin-bottom:8px}
+.global-actions .btn2{white-space:nowrap}

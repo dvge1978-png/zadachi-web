@@ -1,0 +1,156 @@
+.zdn-bell {
+  position: relative;
+  vertical-align: middle;
+}
+
+.zdn-badge {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  min-width: 17px;
+  padding: 1px 4px;
+  border: 1px solid var(--bg);
+  border-radius: 12px;
+  color: var(--on-acc);
+  background: var(--acc);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+}
+
+.zdn-drawer {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(100%, 410px);
+  max-width: 100%;
+  height: 100%;
+  max-height: 100%;
+  margin: 0;
+  padding: env(safe-area-inset-top, 0) 0 env(safe-area-inset-bottom, 0);
+  overflow: hidden;
+  border: 0;
+  border-left: 1px solid var(--line);
+  color: var(--ink);
+  background: var(--surf);
+  box-shadow: var(--shadow);
+}
+
+.zdn-drawer[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.zdn-drawer::backdrop {
+  background: rgb(0 0 0 / 35%);
+}
+
+.zdn-heading,
+.zdn-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-inline: 18px;
+}
+
+.zdn-heading {
+  padding-block: 10px 0;
+}
+
+.zdn-heading h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.zdn-heading .iconbtn {
+  flex: none;
+  font-size: 27px;
+}
+
+.zdn-actions {
+  flex-wrap: wrap;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--line);
+}
+
+.zdn-actions .link {
+  min-height: 38px;
+  font-size: 13px;
+  text-align: left;
+}
+
+.zdn-actions .link:disabled {
+  opacity: .48;
+  cursor: default;
+}
+
+.zdn-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 6px 12px 12px;
+}
+
+.zdn-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+  padding: 12px 12px 12px 19px;
+  border-radius: 10px;
+  text-align: left;
+}
+
+.zdn-item + .zdn-item {
+  margin-top: 2px;
+}
+
+.zdn-item:hover,
+.zdn-item:focus-visible {
+  background: var(--soft);
+}
+
+.zdn-unread::before {
+  position: absolute;
+  top: 18px;
+  left: 7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--acc);
+  content: '';
+}
+
+.zdn-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.zdn-meta strong {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.zdn-meta > span {
+  flex: none;
+}
+
+.zdn-body {
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.zdn-empty {
+  margin: 18px 6px;
+  color: var(--muted);
+  font-size: 14px;
+}
