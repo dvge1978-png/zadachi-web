@@ -5,6 +5,20 @@ var API_KEY = 'sb_publishable_wbMmm1XAfMY5Ckr1zHwt0Q_VTvyHrUz';
 self.addEventListener('install', function () { self.skipWaiting(); });
 self.addEventListener('activate', function (e) { e.waitUntil(self.clients.claim()); });
 
+// Keep delivery reporting independent of presentation and notification actions.
+async function reportPush(data, event) {
+  if (!data || !data.receipt) return;
+  try {
+    await fetch(PUSH_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: API_KEY },
+      body: JSON.stringify({ action: 'receipt', id: data.receipt, event: event })
+    });
+  } catch (error) {
+    // When offline the server will leave the receipt unconfirmed.
+  }
+}
+
 self.addEventListener('push', function (e) {
   var d = {};
   try { d = e.data ? e.data.json() : {}; } catch (x) { d = { title: 'Задачи', body: e.data ? e.data.text() : '' }; }
@@ -17,12 +31,18 @@ self.addEventListener('push', function (e) {
     data: d.data || {},
     actions: d.actions || [],
     requireInteraction: !!d.sticky
+  }).then(function () {
+    return reportPush(d.data, 'shown');
+  }, async function (error) {
+    await reportPush(d.data, 'failed');
+    throw error;
   }));
 });
 
 self.addEventListener('notificationclick', function (e) {
   var n = e.notification, d = n.data || {};
   n.close();
+  e.waitUntil(reportPush(d, 'clicked'));
   if (e.action && d.token) {
     e.waitUntil(fetch(PUSH_URL, {
       method: 'POST',
